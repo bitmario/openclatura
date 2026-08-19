@@ -61,6 +61,7 @@ RULE_GROUPS: tuple[RuleGroupSpec, ...] = (
         sections=(
             "single_atom_cations",
             "single_atom_anions",
+            "hydrogen_halide_components",
             "salt_metal_names",
             "mononuclear_parent_hydrides",
             "retained_homonuclear_chain_names",

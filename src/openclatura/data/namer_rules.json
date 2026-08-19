@@ -83,6 +83,27 @@
       "I": "iodide"
     }
   },
+  "hydrogen_halide_components": {
+    "bluebook_rule": "P-21.1.1; mononuclear halogen parent hydrides. P-65.3.1.2; hydrohalide addition-compound terms",
+    "values": {
+      "F": {
+        "hydride": "fluorane",
+        "addition_term": "hydrofluoride"
+      },
+      "Cl": {
+        "hydride": "chlorane",
+        "addition_term": "hydrochloride"
+      },
+      "Br": {
+        "hydride": "bromane",
+        "addition_term": "hydrobromide"
+      },
+      "I": {
+        "hydride": "iodane",
+        "addition_term": "hydroiodide"
+      }
+    }
+  },
   "mononuclear_parent_hydrides": {
     "bluebook_rule": "P-13 replacement nomenclature; mononuclear non-carbon parent hydrides",
     "values": {

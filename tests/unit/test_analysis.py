@@ -5825,7 +5825,135 @@ def test_a_zwitterion_keeps_the_anion_as_the_suffix():
         "[NH3+]CC(=O)[O-]": "2-ammonioacetate",
         "[NH3+]CCCC(C)C(=O)[O-]": "5-ammonio-2-methylpentanoate",
         "C[N+](C)(C)CC[S-]": "2-(trimethylammonio)ethane-1-thiolate",
-        "[NH4+].[Cl-]": "azane chloride",
+        # Not a zwitterion but a two-ion salt: the ammonium keeps its
+        # hydron-adjusted cation name rather than misreading as neutral azane.
+        "[NH4+].[Cl-]": "azanium chloride",
+    }
+
+    for smiles, expected in cases.items():
+        assert name_smiles(smiles) == expected
+
+
+def test_a_neutral_hydrogen_halide_component_is_named_as_a_hydrohalide():
+    cases = {
+        "CCN.Cl": "ethanamine hydrochloride",
+        "CCN.Br": "ethanamine hydrobromide",
+        "CCN.I": "ethanamine hydroiodide",
+        "CCN.F": "ethanamine hydrofluoride",
+        "C1CCNCC1.Cl": "piperidine hydrochloride",
+        "c1ccccc1N.Cl": "aniline hydrochloride",
+        "CC(=O)O.Cl": "acetic acid hydrochloride",
+        # Any neutral molecular component qualifies as the base, water included.
+        "O.Cl": "oxidane hydrochloride",
+    }
+
+    for smiles, expected in cases.items():
+        assert name_smiles(smiles) == expected
+
+
+def test_a_lone_hydrogen_halide_is_the_parent_hydride_not_the_anion():
+    cases = {
+        "Cl": "chlorane",
+        "Br": "bromane",
+        "F": "fluorane",
+        "I": "iodane",
+        "[Cl-]": "chloride",
+        "[Br-]": "bromide",
+        # An addition-compound term needs a base to attach to: a sibling HX is
+        # not one, and neither is an ion or a bare metal atom, so these stay
+        # hydrides rather than becoming hydrohalides.  A metal cation beside
+        # no anion also takes its explicit charge (P-73): the bare word
+        # "sodium" with nothing after it reads back as the neutral atom.
+        "Cl.Cl": "chlorane chlorane",
+        "Cl.Cl.Cl": "chlorane chlorane chlorane",
+        "[Na+].Cl": "sodium(1+) chlorane",
+        "[Na].Cl": "sodium chlorane",
+        "[Ca].Cl.Cl": "calcium chlorane chlorane",
+        "[Cl-].Cl": "chlorane chloride",
+    }
+
+    for smiles, expected in cases.items():
+        assert name_smiles(smiles) == expected
+
+
+def test_repeated_salt_components_are_cited_once_with_a_multiplier():
+    cases = {
+        "CCN.Cl.Cl": "ethanamine dihydrochloride",
+        "CCN.Cl.Cl.Cl": "ethanamine trihydrochloride",
+        "C1CNCCN1.Cl.Cl": "piperazine dihydrochloride",
+        "[Ca+2].[Cl-].[Cl-]": "calcium dichloride",
+        "[Mg+2].CC(=O)[O-].CC(=O)[O-]": "magnesium diacetate",
+        "[Na+].[Na+].[O-]S(=O)(=O)[O-]": "disodium sulfate",
+        # A complex anion name takes the bis/tris form with enclosing marks.
+        "[Mg+2].FC(F)(F)C(=O)[O-].FC(F)(F)C(=O)[O-]": "magnesium bis(2,2,2-trifluoroacetate)",
+        # Repeated anion citations merge wherever they land in the sort, not
+        # just after a cation word.
+        "[Br-].[Br-].[I-]": "dibromide iodide",
+        "[I-].[I-].[Br-]": "bromide diiodide",
+        # A parent has no multiplied form: a multiplier there would read as
+        # substituent multiplication, so parents are never merged.
+        "CCO.CCO": "ethanol ethanol",
+        # Nor may the multiplied term be the whole name: "dichloride" alone is
+        # not a name OPSIN can read back.
+        "[Cl-].[Cl-]": "chloride chloride",
+        # All-cation names cite each metal with its explicit charge (P-73) and
+        # never merge: "disodium(1+)" would misstate what carries the charge.
+        "[Na+].[Na+]": "sodium(1+) sodium(1+)",
+        "[Na+].[Na+].[K+]": "potassium(1+) sodium(1+) sodium(1+)",
+        # A merged prefix must not spell a different structure: two azanium
+        # cations never become "diazanium", the hydrazine cation, and a
+        # multi-word component name never takes a multiplying prefix.
+        "[NH4+].[NH4+].[O-]S(=O)(=O)[O-]": "azanium azanium sulfate",
+    }
+
+    for smiles, expected in cases.items():
+        assert name_smiles(smiles) == expected
+
+
+def test_a_charged_hydride_atom_is_the_hydron_adjusted_ion_not_the_hydride():
+    # P-73.2.2: one hydron added appends "ium", one removed appends "ide".
+    # The neutral hydride name would silently drop the charge: OPSIN reads
+    # "azane" back as NH3, not the ammonium that was named.
+    cases = {
+        "[NH4+]": "azanium",
+        "[NH2-]": "azanide",
+        "[OH-]": "oxidanide",
+        "[NH4+].[Cl-]": "azanium chloride",
+        "[Na+].[OH-]": "sodium oxidanide",
+    }
+
+    for smiles, expected in cases.items():
+        assert name_smiles(smiles) == expected
+
+
+def test_charged_atoms_with_no_charge_faithful_name_stay_unnamed():
+    # A charge state with no mechanical name must not borrow a neutral or
+    # differently-charged word; the whole name stays empty instead.  The
+    # neutral chlorine radical is the regression case: it must not take the
+    # anion name "chloride".
+    for smiles in ["[Cl]", "CCN.[Cl]", "[Cl+]", "[O-2].[Na+].[Na+]"]:
+        assert name_smiles(smiles) == ""
+
+
+def test_repeats_beyond_the_multiplier_table_stay_unmerged_words():
+    # The multiplier table ends at 20; past it the repeats stay separate words
+    # rather than failing the whole name.
+    name = name_smiles("CCN" + ".Cl" * 21)
+    assert name.split() == ["ethanamine"] + ["hydrochloride"] * 21
+
+
+def test_salt_components_are_cited_after_the_parent():
+    # Cation first, parent next, anion and addition terms last (P-72).  The
+    # rank comes from each component's net charge, so polyatomic ions order
+    # the same way as the single-atom vocabulary.
+    cases = {
+        "CCN.[Cl-]": "ethanamine chloride",
+        "CC[NH3+].[Cl-]": "ethanaminium chloride",
+        "[Na+].[Cl-]": "sodium chloride",
+        "CN(C)CCc1ccccc1.Cl": "N,N-dimethyl-2-phenylethan-1-amine hydrochloride",
+        "CCN.CC(=O)[O-]": "ethanamine acetate",
+        "CC[NH3+].CC(=O)[O-]": "ethanaminium acetate",
+        "CCN.CS(=O)(=O)[O-]": "ethanamine methanesulfonate",
     }
 
     for smiles, expected in cases.items():

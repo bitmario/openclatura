@@ -1901,6 +1901,7 @@ def name_component(
     return_tree: bool = False,
     decision_trace: DecisionTrace | None = None,
     token_debug: bool = False,
+    hx_has_base: bool | None = None,
 ):
     """Name one connected component or recursive component of a molecule."""
 
@@ -1915,6 +1916,7 @@ def name_component(
         name_spiro_subgraph=_spiro_subgraph_assembly,
         assemble_parent_name=_assemble_parent_name,
         token_debug=token_debug,
+        hx_has_base=hx_has_base,
     )
 
 

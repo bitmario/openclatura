@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -290,6 +290,12 @@ def bond_ids_within(mol: Molecule, atom_ids: set[int]) -> set[int]:
                 if bond is not None:
                     bond_ids.add(bond.idx)
     return bond_ids
+
+
+def component_net_charge(mol: Molecule, atom_ids: Iterable[int]) -> int:
+    """Return the net formal charge of the atoms in one component."""
+
+    return sum(mol.atoms[idx].charge for idx in atom_ids)
 
 
 def edges_within_atoms(mol: Molecule, atoms: set[int]) -> set[tuple[int, int]]:

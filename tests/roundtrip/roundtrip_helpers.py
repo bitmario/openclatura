@@ -14,6 +14,8 @@ from rdkit import Chem
 from rdkit.Chem.MolStandardize import rdMolStandardize
 
 from openclatura.namer import name_smiles
+from openclatura.opsin_verify import verify_with_opsin
+from openclatura.resonance_compare import canonical_smiles
 
 try:
     import py2opsin
@@ -108,11 +110,30 @@ def extract_smiles_from_test_file(path: Path) -> list[str]:
     return sorted(smiles_set)
 
 
-def roundtrip_smiles(smiles: str) -> None:
+def _opsin_smiles(name: str) -> str:
+    """Return the SMILES OPSIN reads back from ``name``.
+
+    py2opsin writes its input to a fixed file unless told otherwise, so each
+    call gets its own directory — the same pattern as
+    :func:`openclatura.opsin_verify.verify_with_opsin` — to keep parallel test
+    runs from reading back each other's structures.
+    """
+
+    with tempfile.TemporaryDirectory(prefix="openclatura_opsin_") as tmpdir:
+        result = py2opsin.py2opsin([name], tmp_fpath=str(Path(tmpdir) / "input.txt"))
+    assert result and result[0]
+    return result[0]
+
+
+def _require_opsin() -> None:
     if py2opsin is None:
         pytest.skip("py2opsin is not available")
     if not _JAVA_AVAILABLE:
         pytest.skip("Java runtime not found (OPSIN requires Java)")
+
+
+def roundtrip_smiles(smiles: str) -> None:
+    _require_opsin()
 
     original = standardize_and_canonicalize_tautomer(smiles)
     assert original is not None
@@ -120,17 +141,41 @@ def roundtrip_smiles(smiles: str) -> None:
     name = name_smiles(original)
     assert name
 
-    with tempfile.NamedTemporaryFile(prefix="openclatura_opsin_", suffix=".txt", delete=True) as handle:
-        tmp_fpath = handle.name
-    result = py2opsin.py2opsin([name], tmp_fpath=tmp_fpath)
-    assert result and result[0]
-
-    back = standardize_and_canonicalize_tautomer(result[0])
+    back = standardize_and_canonicalize_tautomer(_opsin_smiles(name))
     assert back == original
+
+
+def roundtrip_smiles_charge_strict(smiles: str) -> None:
+    """Round-trip ``smiles`` through OPSIN comparing charges as written.
+
+    :func:`roundtrip_smiles` standardizes both sides, and that includes
+    ``Uncharger``, so it reads ``[Cl-]`` and neutral ``HCl`` as the same
+    structure.  Salt naming turns on exactly that difference, so these cases
+    go through :func:`verify_with_opsin` with ``standardize_smiles=False``,
+    which compares plain canonical SMILES — the same check ``OpsinCheck``
+    consumers get, so the tests exercise the library's own code path.  Use
+    this helper only where charge is the point; it has no tautomer tolerance,
+    so ordinary parents belong in :func:`roundtrip_smiles`.
+    """
+
+    original = canonical_smiles(smiles)
+    assert original is not None
+
+    name = name_smiles(original)
+    assert name
+
+    check = verify_with_opsin(name, original, standardize_smiles=False)
+    if check.status in ("skipped_no_opsin", "skipped_no_java"):
+        pytest.skip(f"OPSIN unavailable: {check.status}")
+    assert check.ok, (
+        f"{check.status}: {name!r} for {original!r} read back as "
+        f"{check.opsin_smiles!r} ({check.canonical_roundtrip!r})"
+    )
 
 
 __all__ = [
     "ORIGINAL_TESTS_DIR",
     "extract_smiles_from_test_file",
     "roundtrip_smiles",
+    "roundtrip_smiles_charge_strict",
 ]

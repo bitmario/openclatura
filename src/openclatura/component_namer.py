@@ -279,12 +279,18 @@ def name_component(
     name_spiro_subgraph: SpiroSubgraphNamer,
     assemble_parent_name: ParentAssembler,
     token_debug: bool = False,
+    hx_has_base: bool | None = None,
 ):
-    """Name one connected component or recursive component of a molecule."""
+    """Name one connected component or recursive component of a molecule.
+
+    ``hx_has_base`` is the engine's molecule-level answer to whether a
+    hydrogen halide component has a base to attach to; ``None`` lets the
+    single-atom classifier compute it from the molecule itself.
+    """
 
     emit_metadata = return_trace or return_tree or decision_trace is not None
 
-    single_atom_name = single_atom_component_name(mol, component_atoms)
+    single_atom_name = single_atom_component_name(mol, component_atoms, hx_has_base)
     if single_atom_name:
         name, bindings, token_spans, rewrite_history = _shortcut_component_result(
             mol,

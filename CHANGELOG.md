@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Corrected naming of neutral hydrogen halide components, which took the halide
+  anion name: salts of `HCl` are now hydrochlorides, and an `HX` with no base to
+  attach to is the parent hydride `chlorane`. The addition term requires a
+  neutral molecular component as its base — an ion or a bare metal atom is no
+  base, so `[Na+].Cl` is `sodium(1+) chlorane` and `[Na].Cl` is
+  `sodium chlorane`, not `sodium hydrochloride`.
+- Corrected citation order of salt components: cations first, parents next,
+  anions and addition terms last (`ethanamine acetate`, no longer
+  `acetate ethanamine`). The rank comes from the single-atom classifier's role
+  when there is one and from the component's net charge otherwise, so
+  polyatomic ions order like the single-atom vocabulary. Repeated ion and
+  addition-term citations collect under a multiplying prefix (`piperazine
+  dihydrochloride`, `magnesium diacetate`, `disodium sulfate`, `magnesium
+  bis(2,2,2-trifluoroacetate)`) wherever they land in the sort order
+  (`dibromide iodide`), but never when the prefixed word would spell a
+  different structure (two `azanium` cations stay separate words: `diazanium`
+  is the hydrazine cation) and never for multi-word names; repeat counts past
+  the multiplier table stay separate words instead of failing the name.
+- Charged single atoms no longer borrow neutral names. A mononuclear hydride
+  one hydron away from neutral takes the hydron-adjusted ion name (P-73.2.2:
+  `[NH4+].[Cl-]` is `azanium chloride`, `[Na+].[OH-]` is `sodium oxidanide`,
+  where both previously misread as neutral `azane`/`oxidane`), a metal cation
+  cited with no anion in the name takes an explicit charge number (P-73:
+  `[Na+]` is `sodium(1+)`, which reads back as the cation rather than the
+  atom), and a charge state with no charge-faithful name (`[Cl]`, `[O-2]`)
+  stays unnamed instead of taking a wrong word — which also means a molecule
+  containing such an atom now yields no name where it previously yielded a
+  charge-lossy one.
+
 ## [0.3.1] - 2026-08-14
 
 ### Changed

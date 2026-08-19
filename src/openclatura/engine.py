@@ -12,14 +12,17 @@ import os
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import groupby
 from typing import Any
 
+from .formatting import format_multiplier
 from .graph_io import get_connected_components, read_rdkit_mol, read_smiles
-from .molecule import DecisionTrace, Molecule, NameAnalysis, TracePhase
+from .molecule import DecisionTrace, Molecule, NameAnalysis, TracePhase, component_net_charge
 from .name_assembly import set_token_span_building
-from .namer_config import SALT_METAL_NAMES
 from .operations import infer_operations
 from .opsin_verify import OpsinCheck, verify_with_opsin
+from .rules import multipliers
+from .special_cases import hx_addition_base_exists, single_atom_component_classification
 from .trace_helpers import attach_main_parent_decisions, trace_decision
 
 # Blue-Book-style rule identifiers (P-12, P-23.2.5, P-66.1.2.4 etc.).
@@ -338,13 +341,15 @@ class NamingEngine:
         if not mol.atoms:
             return ""
 
-        names = []
-        for component in get_connected_components(mol):
-            component_name = self._name_component(mol, component)
+        components = get_connected_components(mol)
+        hx_has_base = hx_addition_base_exists(mol, components)
+        named = []
+        for component in components:
+            component_name = self._name_component(mol, component, hx_has_base=hx_has_base)
             if component_name:
-                names.append(component_name)
-        names.sort(key=self._component_sort_key)
-        return " ".join(names)
+                named.append((component, component_name))
+        citations = sorted(self._component_citations(mol, named, hx_has_base))
+        return self._join_component_names(citations)
 
     def _analyze(self, mol: Molecule, *, smiles: str = "", token_debug: bool = False) -> NameAnalysis:
         decisions = DecisionTrace()
@@ -370,6 +375,7 @@ class NamingEngine:
             data={"components": [sorted(component) for component in components]},
         )
 
+        hx_has_base = hx_addition_base_exists(mol, components)
         named_components = []
         for component in components:
             component_name, trace, tree = self._name_component(
@@ -379,15 +385,19 @@ class NamingEngine:
                 return_tree=True,
                 decision_trace=decisions,
                 token_debug=token_debug,
+                hx_has_base=hx_has_base,
             )
             if component_name:
-                named_components.append((component_name, trace, tree))
+                named_components.append((component, component_name, trace, tree))
 
-        named_components.sort(key=lambda item: self._component_sort_key(item[0]))
-        final_name = " ".join(name for name, _, _ in named_components)
+        citations = self._component_citations(
+            mol, [(atoms, name) for atoms, name, _, _ in named_components], hx_has_base
+        )
+        cited_components = sorted(zip(citations, named_components), key=lambda item: item[0])
+        final_name = self._join_component_names([citation for citation, _ in cited_components])
         trace_segments = []
         substituent_tree = []
-        for _, trace, tree in named_components:
+        for _, (_, _, trace, tree) in cited_components:
             trace_segments.extend(trace)
             if tree:
                 substituent_tree.append(tree)
@@ -396,9 +406,11 @@ class NamingEngine:
             decisions,
             TracePhase.ASSEMBLY,
             "assembled final molecule name",
-            "Named components are sorted with supported salt metals first, then joined.",
+            "Components are ranked cation, parent, then anion/addition term (P-72) by "
+            "the single-atom classifier's role or the component's net charge, and "
+            "repeated ion citation terms collect under a multiplying prefix.",
             atoms=set(mol.atoms.keys()),
-            data={"name": final_name, "components": [name for name, _, _ in named_components]},
+            data={"name": final_name, "components": [citation[1] for citation, _ in cited_components]},
         )
         return NameAnalysis(
             name=final_name,
@@ -409,8 +421,82 @@ class NamingEngine:
         )
 
     @staticmethod
-    def _component_sort_key(name: str) -> tuple[int, str]:
-        return (0 if name in SALT_METAL_NAMES else 1, name)
+    def _component_citations(
+        mol: Molecule,
+        named_components: Sequence[tuple[set[int], str]],
+        hx_has_base: bool | None,
+    ) -> list[tuple[int, str, bool]]:
+        """Return one ``(rank, cited name, mergeable)`` citation per component.
+
+        The rank orders salt components cation, parent, then trailing terms
+        (P-72).  It comes from the single-atom classifier's role when there is
+        one — the very decision that produced the name, so ranking cannot
+        drift from naming — and from the component's net charge otherwise,
+        which covers polyatomic ions with no vocabulary to maintain.
+
+        A metal cation cited in a name with no anion takes an explicit charge
+        number (P-73: ``sodium(1+)``), because the bare metal word with no
+        anion after it reads back as the neutral atom.
+
+        ``mergeable`` marks citation terms that may collect under a
+        multiplying prefix; see :meth:`_join_component_names` for what it
+        excludes and why.
+        """
+
+        has_anion = any(component_net_charge(mol, atoms) < 0 for atoms, _ in named_components)
+        citations: list[tuple[int, str, bool]] = []
+        for atoms, name in named_components:
+            classified = single_atom_component_classification(mol, atoms, hx_has_base)
+            role = classified[1] if classified is not None else None
+            net_charge = component_net_charge(mol, atoms)
+            cited = name
+            mergeable = False
+            if role in ("salt_cation", "hydron_cation"):
+                rank = 0
+                if role == "salt_cation":
+                    if net_charge > 0 and not has_anion:
+                        cited = f"{name}({net_charge}+)"
+                    mergeable = has_anion
+            elif role in ("halide_anion", "hydron_anion", "hydrohalide_addition"):
+                rank = 2
+                mergeable = role != "hydron_anion"
+            elif role == "parent_hydride":
+                rank = 1
+            elif net_charge > 0:
+                rank = 0
+            elif net_charge < 0:
+                rank = 2
+                mergeable = " " not in name
+            else:
+                rank = 1
+            citations.append((rank, cited, mergeable))
+        return citations
+
+    @staticmethod
+    def _join_component_names(citations: Sequence[tuple[int, str, bool]]) -> str:
+        """Join ordered component citations, collecting repeated terms (P-72).
+
+        Two ``hydrochloride`` components are cited once, as
+        ``dihydrochloride``, and two ``acetate`` components as ``diacetate``.
+        Only terms marked mergeable collect: parents never do (``CCO.CCO``
+        stays two words: a multiplier there would read as substituent
+        multiplication), and neither do names whose prefixed form spells a
+        different structure (``azanium`` twice must not become ``diazanium``,
+        the hydrazine cation) or multi-word names.  The merged term must also
+        not be the whole name (``[Cl-].[Cl-]`` stays ``chloride chloride``:
+        OPSIN cannot parse a lone multiplied ion), and repeat counts beyond
+        the multiplier table stay unmerged words.
+        """
+
+        parts: list[str] = []
+        total = len(citations)
+        for (_, name, mergeable), group in groupby(citations):
+            repeats = len(list(group))
+            if mergeable and 1 < repeats < total and repeats in multipliers.MULTIPLIERS:
+                parts.append(format_multiplier(name, repeats))
+            else:
+                parts.extend([name] * repeats)
+        return " ".join(parts)
 
     @staticmethod
     def _name_component(*args: Any, **kwargs: Any):

@@ -63,9 +63,25 @@ class ComponentRules:
 
 
 @dataclass(frozen=True)
+class HydrogenHalideComponent:
+    """The two names a neutral hydrogen halide component can take.
+
+    ``HX`` on its own is a parent hydride (P-21.1.1: ``chlorane``); beside a
+    base it is the addition-compound term of a salt (P-65.3.1.2:
+    ``... hydrochloride``).  Both differ from the halide *anion* ``[X-]``,
+    which keeps the ``single_atom_anions`` name and needs a real negative
+    charge to earn it.
+    """
+
+    hydride: str
+    addition_term: str
+
+
+@dataclass(frozen=True)
 class IonRules:
     single_atom_cations: set[str]
     single_atom_anions: dict[str, str]
+    hydrogen_halide_components: dict[str, HydrogenHalideComponent]
 
 
 @dataclass(frozen=True)
@@ -424,6 +440,13 @@ def registry() -> NomenclatureRegistry:
         ions=IonRules(
             single_atom_cations=set(simple_components.values("single_atom_cations")),
             single_atom_anions=simple_components.mapping("single_atom_anions"),
+            hydrogen_halide_components={
+                key: HydrogenHalideComponent(
+                    hydride=value["hydride"],
+                    addition_term=value["addition_term"],
+                )
+                for key, value in simple_components.mapping("hydrogen_halide_components").items()
+            },
         ),
         charges=_charge_rules(),
         assembly=AssemblyRules(

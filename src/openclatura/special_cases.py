@@ -1,7 +1,7 @@
 """Special component naming shortcuts."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from .assembly_parts import NameAtomBinding, NameTokenBinding
@@ -9,10 +9,13 @@ from .assembly_prefixes import substituent_sort_key
 from .chains import get_cyclic_atoms
 from .charge_pair_roles import charge_pair_roles
 from .formatting import format_counted_prefixes, format_multiplier, oxy_prefix_from_branch, strip_outer_parentheses
+from .graph_io import get_connected_components
 from .molecule import (
+    Atom,
     Molecule,
     bond_ids_within,
     component_atoms_until_blocked,
+    component_net_charge,
 )
 from .naming_protocols import RecursiveSubgraphNamer
 from .nitrogen_roles import azine_roles
@@ -86,20 +89,115 @@ def _component_name_result(
     return SpecialComponentName(name=name, role=role, bindings=bindings)
 
 
-def single_atom_component_name(mol: Molecule, component_atoms: set[int]) -> str:
-    """Return the name for a one-atom ionic component, when supported."""
+def _is_hydrogen_halide(atom: Atom) -> bool:
+    """Is this atom a whole neutral ``HX`` component?
+
+    A neutral halogen carrying its one hydrogen has no valence left to bond
+    with, so such an atom is always a component of its own.
+    """
+
+    return atom.symbol in RULES.ions.hydrogen_halide_components and atom.charge == 0 and atom.total_h_count == 1
+
+
+def single_atom_component_classification(
+    mol: Molecule,
+    component_atoms: set[int],
+    hx_has_base: bool | None = None,
+) -> tuple[str, str] | None:
+    """Return ``(name, role)`` for a supported one-atom component.
+
+    This is the single decision point for one-atom ionic components: the
+    component namer emits the name and the engine ranks and merges on the
+    role, so the two layers cannot drift apart.  Roles:
+
+    - ``salt_cation``: an atom from the metal cation vocabulary, cited first.
+    - ``halide_anion``: a halide anion from the anion vocabulary, cited last;
+      the name only ever goes to an atom carrying the negative charge.
+    - ``hydrohalide_addition``: neutral ``HX`` beside a base (P-65.3.1.2),
+      cited last like an anion.
+    - ``hydron_cation`` / ``hydron_anion``: a mononuclear parent hydride one
+      hydron away from neutral (P-73.2.2: ``azanium``, ``oxidanide``).
+    - ``parent_hydride``: a neutral mononuclear hydride, cited like a parent.
+
+    ``hx_has_base`` carries the engine's molecule-level base check so a
+    per-component call does not retraverse the graph; ``None`` computes it.
+    """
 
     if len(component_atoms) != 1:
-        return ""
-    atom = mol.atoms[list(component_atoms)[0]]
+        return None
+    atom = mol.atoms[next(iter(component_atoms))]
     if atom.symbol in RULES.ions.single_atom_cations:
-        return atom.element.name
-    if atom.symbol in RULES.ions.single_atom_anions:
-        return RULES.ions.single_atom_anions[atom.symbol]
+        return atom.element.name, "salt_cation"
+    if atom.charge < 0 and atom.symbol in RULES.ions.single_atom_anions:
+        return RULES.ions.single_atom_anions[atom.symbol], "halide_anion"
+    if _is_hydrogen_halide(atom):
+        spec = RULES.ions.hydrogen_halide_components[atom.symbol]
+        if hx_has_base is None:
+            hx_has_base = hx_addition_base_exists(mol)
+        if hx_has_base:
+            return spec.addition_term, "hydrohalide_addition"
+        return spec.hydride, "parent_hydride"
     hydride_name = RULES.components.mononuclear_parent_hydrides.get(atom.symbol)
     if hydride_name:
-        return hydride_name
-    return ""
+        if atom.charge == 0:
+            return hydride_name, "parent_hydride"
+        return _hydron_adjusted_ion(atom, hydride_name)
+    return None
+
+
+def single_atom_component_name(
+    mol: Molecule,
+    component_atoms: set[int],
+    hx_has_base: bool | None = None,
+) -> str:
+    """Return the name for a one-atom ionic component, when supported."""
+
+    classified = single_atom_component_classification(mol, component_atoms, hx_has_base)
+    return classified[0] if classified is not None else ""
+
+
+def _hydron_adjusted_ion(atom: Atom, hydride_name: str) -> tuple[str, str] | None:
+    """Name a hydride ion exactly one hydron away from the neutral parent.
+
+    P-73.2.2: adding a hydron appends ``ium`` (``azanium``), removing one
+    appends ``ide`` (``oxidanide``).  Any other charge or hydrogen count has
+    no mechanical name here, so the atom stays unnamed rather than taking the
+    neutral hydride name and silently dropping its charge.
+    """
+
+    stem = hydride_name.removesuffix("e")
+    expected_h = atom.element.standard_valence
+    if atom.charge == 1 and atom.total_h_count == expected_h + 1:
+        return stem + "ium", "hydron_cation"
+    if atom.charge == -1 and atom.total_h_count == expected_h - 1:
+        return stem + "ide", "hydron_anion"
+    return None
+
+
+def hx_addition_base_exists(mol: Molecule, components: Sequence[set[int]] | None = None) -> bool:
+    """Does any component qualify as a base for an HX addition term (P-65.3.1.2)?
+
+    A base is a neutral component that could accept the hydron: not an ``HX``
+    itself (``Cl.Cl`` stays two ``chlorane`` words), not an ion (``[Na+].Cl``,
+    ``[Cl-].Cl``), and not a bare metal atom (``[Na].Cl`` is no more an
+    addition compound than ``[Na+].Cl``).  The asking component needs no
+    exclusion: it is always a neutral ``HX``, which the predicate rejects.
+
+    ``components`` lets the engine pass its already-computed component list;
+    ``None`` computes one.
+    """
+
+    if components is None:
+        components = get_connected_components(mol)
+    for other in components:
+        if component_net_charge(mol, other) != 0:
+            continue
+        if len(other) == 1:
+            atom = mol.atoms[next(iter(other))]
+            if _is_hydrogen_halide(atom) or atom.symbol in RULES.ions.single_atom_cations:
+                continue
+        return True
+    return False
 
 
 def structural_replacement_parent_name(
