@@ -1948,8 +1948,8 @@ def name_smiles(smiles: str) -> str:
 
     Blue Book references: P-13 for name construction, P-44/P-45 for parent
     selection and numbering, and P-72 for ordering disconnected ionic
-    components.  Component-order metal names are data-backed in
-    ``data/namer_rules.json``.
+    components.  Component order comes from each component's ion role or net
+    charge.
     """
 
     return DEFAULT_NAMING_ENGINE.name_smiles(smiles)

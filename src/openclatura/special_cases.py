@@ -110,9 +110,10 @@ def single_atom_component_classification(
     component namer emits the name and the engine ranks and merges on the
     role, so the two layers cannot drift apart.  Roles:
 
-    - ``salt_cation``: an atom from the metal cation vocabulary, cited first.
+    - ``salt_cation``: a cation (or, in a fully neutral record, a bare atom)
+      from the metal cation vocabulary, cited first.
     - ``halide_anion``: a halide anion from the anion vocabulary, cited last;
-      the name only ever goes to an atom carrying the negative charge.
+      the name only ever goes to an atom carrying the single negative charge.
     - ``hydrohalide_addition``: neutral ``HX`` beside a base (P-65.3.1.2),
       cited last like an anion.
     - ``hydron_cation`` / ``hydron_anion``: a mononuclear parent hydride one
@@ -127,8 +128,18 @@ def single_atom_component_classification(
         return None
     atom = mol.atoms[next(iter(component_atoms))]
     if atom.symbol in RULES.ions.single_atom_cations:
-        return atom.element.name, "salt_cation"
-    if atom.charge < 0 and atom.symbol in RULES.ions.single_atom_anions:
+        # The bare metal word is only charge-faithful for a real cation (the
+        # engine adds the explicit charge whenever the bare word would read
+        # back differently) or for the neutral atom in a fully neutral record.
+        # A metal hydride ([NaH]), an anion ([Na-]), or a neutral atom beside
+        # ions ([Na].[Cl-] reads back as the ionic salt) has no faithful name
+        # here and stays unnamed.
+        if atom.total_h_count == 0 and (
+            atom.charge > 0 or (atom.charge == 0 and all(a.charge == 0 for a in mol.atoms.values()))
+        ):
+            return atom.element.name, "salt_cation"
+        return None
+    if atom.charge == -1 and atom.total_h_count == 0 and atom.symbol in RULES.ions.single_atom_anions:
         return RULES.ions.single_atom_anions[atom.symbol], "halide_anion"
     if _is_hydrogen_halide(atom):
         spec = RULES.ions.hydrogen_halide_components[atom.symbol]
@@ -140,7 +151,11 @@ def single_atom_component_classification(
     hydride_name = RULES.components.mononuclear_parent_hydrides.get(atom.symbol)
     if hydride_name:
         if atom.charge == 0:
-            return hydride_name, "parent_hydride"
+            if atom.total_h_count == atom.element.standard_valence:
+                return hydride_name, "parent_hydride"
+            # A bare or under-hydrogenated atom is not the hydride: "oxidane"
+            # for atomic [O] reads back as water, so it stays unnamed.
+            return None
         return _hydron_adjusted_ion(atom, hydride_name)
     return None
 
@@ -179,9 +194,10 @@ def hx_addition_base_exists(mol: Molecule, components: Sequence[set[int]] | None
 
     A base is a neutral component that could accept the hydron: not an ``HX``
     itself (``Cl.Cl`` stays two ``chlorane`` words), not an ion (``[Na+].Cl``,
-    ``[Cl-].Cl``), and not a bare metal atom (``[Na].Cl`` is no more an
-    addition compound than ``[Na+].Cl``).  The asking component needs no
-    exclusion: it is always a neutral ``HX``, which the predicate rejects.
+    ``[Cl-].Cl``), and not a bare single atom -- ``[Na].Cl`` is no more an
+    addition compound than ``[Na+].Cl``, and atomic ``[O]`` is no more a
+    hydron acceptor than the metal.  The asking component needs no exclusion:
+    it is always a neutral ``HX``, which the predicate rejects.
 
     ``components`` lets the engine pass its already-computed component list;
     ``None`` computes one.
@@ -194,7 +210,7 @@ def hx_addition_base_exists(mol: Molecule, components: Sequence[set[int]] | None
             continue
         if len(other) == 1:
             atom = mol.atoms[next(iter(other))]
-            if _is_hydrogen_halide(atom) or atom.symbol in RULES.ions.single_atom_cations:
+            if _is_hydrogen_halide(atom) or atom.total_h_count == 0:
                 continue
         return True
     return False
@@ -1511,6 +1527,13 @@ def oxoacid_parent_result(mol: Molecule, component_atoms: set[int]) -> SpecialCo
         return None
     if role.has_anion() and spec.get("ester_suffix") and not role.count(OxoLigandRole.HYDROXY):
         name = spec["ester_suffix"]
+    elif component_net_charge(mol, component_atoms) != 0:
+        # A partially deprotonated acid has no charge-faithful name here:
+        # "sulfuric acid" for [O-]S(=O)(=O)O reads back neutral, silently
+        # dropping the charge.  Decline rather than borrow the acid word.
+        # (A net-neutral zwitterionic drawing such as nitric acid's
+        # [O-][N+](=O)O keeps the acid name: that word reads back correctly.)
+        return None
     else:
         name = spec["name"]
     bindings = _central_oxo_role_bindings(mol, role, name, "oxoacid_parent")

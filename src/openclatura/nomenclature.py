@@ -56,7 +56,6 @@ class ComponentRules:
     front_modifier_principal_groups: set[str]
     n_substituent_principal_groups: set[str]
     hydrazone_principal_groups: set[str]
-    salt_metal_names: set[str]
     mononuclear_parent_hydrides: dict[str, str]
     retained_homonuclear_chain_names: dict[str, str]
     replacement_parent_oxoacid_specs: tuple[dict, ...]
@@ -81,6 +80,7 @@ class HydrogenHalideComponent:
 class IonRules:
     single_atom_cations: set[str]
     single_atom_anions: dict[str, str]
+    condensed_anion_names: set[str]
     hydrogen_halide_components: dict[str, HydrogenHalideComponent]
 
 
@@ -432,7 +432,6 @@ def registry() -> NomenclatureRegistry:
             front_modifier_principal_groups=set(functional_group_rules.values("front_modifier_principal_groups")),
             n_substituent_principal_groups=set(functional_group_rules.values("n_substituent_principal_groups")),
             hydrazone_principal_groups=set(functional_group_rules.values("hydrazone_principal_groups")),
-            salt_metal_names=set(simple_components.values("salt_metal_names")),
             mononuclear_parent_hydrides=simple_components.mapping("mononuclear_parent_hydrides"),
             retained_homonuclear_chain_names=simple_components.mapping("retained_homonuclear_chain_names"),
             replacement_parent_oxoacid_specs=tuple(simple_components.values("replacement_parent_oxoacid_specs")),
@@ -440,6 +439,7 @@ def registry() -> NomenclatureRegistry:
         ions=IonRules(
             single_atom_cations=set(simple_components.values("single_atom_cations")),
             single_atom_anions=simple_components.mapping("single_atom_anions"),
+            condensed_anion_names=set(simple_components.values("condensed_anion_names")),
             hydrogen_halide_components={
                 key: HydrogenHalideComponent(
                     hydride=value["hydride"],

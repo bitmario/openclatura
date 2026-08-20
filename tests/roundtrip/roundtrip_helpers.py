@@ -6,7 +6,9 @@ import ast
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterable
+import warnings
+from collections.abc import Iterable, Sequence
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,7 @@ from rdkit.Chem.MolStandardize import rdMolStandardize
 
 from openclatura.namer import name_smiles
 from openclatura.opsin_verify import verify_with_opsin
-from openclatura.resonance_compare import canonical_smiles
+from openclatura.resonance_compare import canonical_smiles, equivalent_smiles
 
 try:
     import py2opsin
@@ -125,6 +127,22 @@ def _opsin_smiles(name: str) -> str:
     return result[0]
 
 
+def _opsin_smiles_batch(names: Sequence[str]) -> list[str]:
+    """Read many names back through one OPSIN launch, one SMILES per name.
+
+    A batch pays the JVM start-up cost once instead of once per name;
+    unparseable names come back as empty strings.
+    """
+
+    if not names:
+        return []
+    with tempfile.TemporaryDirectory(prefix="openclatura_opsin_") as tmpdir:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r".*OPSIN raised the following error.*", category=RuntimeWarning)
+            decoded = py2opsin.py2opsin(list(names), tmp_fpath=str(Path(tmpdir) / "input.txt"))
+    return [smi if smi else "" for smi in decoded]
+
+
 def _require_opsin() -> None:
     if py2opsin is None:
         pytest.skip("py2opsin is not available")
@@ -151,8 +169,9 @@ def roundtrip_smiles_charge_strict(smiles: str) -> None:
     :func:`roundtrip_smiles` standardizes both sides, and that includes
     ``Uncharger``, so it reads ``[Cl-]`` and neutral ``HCl`` as the same
     structure.  Salt naming turns on exactly that difference, so these cases
-    go through :func:`verify_with_opsin` with ``standardize_smiles=False``,
-    which compares plain canonical SMILES — the same check ``OpsinCheck``
+    go through :func:`verify_with_opsin`, whose verdict compares charges as
+    written (``standardize_smiles=False`` keeps the recorded comparison
+    fields in plain canonical form too) — the same check ``OpsinCheck``
     consumers get, so the tests exercise the library's own code path.  Use
     this helper only where charge is the point; it has no tautomer tolerance,
     so ordinary parents belong in :func:`roundtrip_smiles`.
@@ -168,9 +187,42 @@ def roundtrip_smiles_charge_strict(smiles: str) -> None:
     if check.status in ("skipped_no_opsin", "skipped_no_java"):
         pytest.skip(f"OPSIN unavailable: {check.status}")
     assert check.ok, (
-        f"{check.status}: {name!r} for {original!r} read back as "
-        f"{check.opsin_smiles!r} ({check.canonical_roundtrip!r})"
+        f"{check.status}: {name!r} for {original!r} read back as {check.opsin_smiles!r} ({check.canonical_roundtrip!r})"
     )
+
+
+@cache
+def _charge_strict_readbacks(smiles_tuple: tuple[str, ...]) -> dict[str, tuple[str, str, str]]:
+    """Name every SMILES, then read every name back in one OPSIN launch.
+
+    Returns ``{smiles: (canonical_original, name, opsin_readback)}``, with
+    empty strings where a step produced nothing.  Cached so a parametrized
+    suite pays the JVM start-up cost once instead of once per case.
+    """
+
+    rows = []
+    for smiles in smiles_tuple:
+        original = canonical_smiles(smiles) or ""
+        rows.append((smiles, original, name_smiles(original) if original else ""))
+    readbacks = iter(_opsin_smiles_batch([name for _, _, name in rows if name]))
+    return {smiles: (original, name, next(readbacks) if name else "") for smiles, original, name in rows}
+
+
+def roundtrip_smiles_charge_strict_batched(all_smiles: Sequence[str], smiles: str) -> None:
+    """Charge-strict round-trip for one case of a parametrized suite.
+
+    ``all_smiles`` is the suite's full list: every generated name is read
+    back in a single OPSIN launch shared by the whole suite, and the
+    assertions then check just ``smiles``.  Comparison semantics match
+    :func:`roundtrip_smiles_charge_strict`.
+    """
+
+    _require_opsin()
+    original, name, readback = _charge_strict_readbacks(tuple(all_smiles))[smiles]
+    assert original, f"could not canonicalize {smiles!r}"
+    assert name, f"no name generated for {original!r}"
+    assert readback, f"OPSIN could not parse {name!r} (named for {original!r})"
+    assert equivalent_smiles(original, readback), f"{name!r} for {original!r} read back as {readback!r}"
 
 
 __all__ = [
@@ -178,4 +230,5 @@ __all__ = [
     "extract_smiles_from_test_file",
     "roundtrip_smiles",
     "roundtrip_smiles_charge_strict",
+    "roundtrip_smiles_charge_strict_batched",
 ]

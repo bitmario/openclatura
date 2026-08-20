@@ -83,6 +83,22 @@
       "I": "iodide"
     }
   },
+  "condensed_anion_names": {
+    "bluebook_rule": "P-72; citation of repeated ionic components. Oxoanion names whose multiplied form is the condensed (pyro/poly) anion, not repeated discrete ones",
+    "values": [
+      "arsorate",
+      "borate",
+      "carbonate",
+      "chromate",
+      "phosphate",
+      "phosphite",
+      "silicate",
+      "stiborate",
+      "sulfate",
+      "sulfite",
+      "thiosulfate"
+    ]
+  },
   "hydrogen_halide_components": {
     "bluebook_rule": "P-21.1.1; mononuclear halogen parent hydrides. P-65.3.1.2; hydrohalide addition-compound terms",
     "values": {
@@ -384,28 +400,6 @@
         "placement": "before_suffix",
         "reason": "Parent anion suffixes must precede terminal characteristic suffix stacks."
       }
-    ]
-  },
-  "salt_metal_names": {
-    "bluebook_rule": "P-72; ordering of ionic components in additive names",
-    "values": [
-      "lithium",
-      "sodium",
-      "potassium",
-      "magnesium",
-      "calcium",
-      "zinc",
-      "copper",
-      "iron",
-      "aluminum",
-      "silver",
-      "gold",
-      "lead",
-      "bismuth",
-      "cesium",
-      "rubidium",
-      "barium",
-      "strontium"
     ]
   },
   "alkyl_oxy_prefixes": {

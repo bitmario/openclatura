@@ -5888,8 +5888,19 @@ def test_repeated_salt_components_are_cited_once_with_a_multiplier():
         "[Mg+2].FC(F)(F)C(=O)[O-].FC(F)(F)C(=O)[O-]": "magnesium bis(2,2,2-trifluoroacetate)",
         # Repeated anion citations merge wherever they land in the sort, not
         # just after a cation word.
-        "[Br-].[Br-].[I-]": "dibromide iodide",
-        "[I-].[I-].[Br-]": "bromide diiodide",
+        "[Ca+2].[Ca+2].[Br-].[Br-].[I-].[I-]": "dicalcium dibromide diiodide",
+        # A multiplying prefix is read back by balancing charge across the
+        # cited components, so it can only carry the real counts when the
+        # cited structure is balanced.  An unbalanced record cites each
+        # component as its own word: "sodium dichloride" reads as Na2Cl2, and
+        # "dibromide iodide" as Br2I2.
+        "[Na+].[Cl-].[Cl-]": "sodium chloride chloride",
+        "[Br-].[Br-].[I-]": "bromide bromide iodide",
+        "[I-].[I-].[Br-]": "bromide iodide iodide",
+        # A condensed-anion name never takes a multiplier either: "disulfate"
+        # is the pyro anion, not two discrete sulfates, and likewise
+        # "diphosphate", "dicarbonate", and the rest of the rules-data list.
+        "[Ca+2].[Ca+2].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-]": "dicalcium sulfate sulfate",
         # A parent has no multiplied form: a multiplier there would read as
         # substituent multiplication, so parents are never merged.
         "CCO.CCO": "ethanol ethanol",
@@ -5904,6 +5915,17 @@ def test_repeated_salt_components_are_cited_once_with_a_multiplier():
         # cations never become "diazanium", the hydrazine cation, and a
         # multi-word component name never takes a multiplying prefix.
         "[NH4+].[NH4+].[O-]S(=O)(=O)[O-]": "azanium azanium sulfate",
+        # A repeated multiply charged anion takes the enclosing-mark form
+        # beside the cation's own multiplier, and the two counts are read back
+        # independently: three Mg(2+) against two citrate(3-).
+        "C(C(=O)[O-])C(CC(=O)[O-])(C(=O)[O-])O.C(C(=O)[O-])C(CC(=O)[O-])(C(=O)[O-])O.[Mg+2].[Mg+2].[Mg+2]": (
+            "trimagnesium bis(3-hydroxy-3-((oxido)carbonyl)pentanedioate)"
+        ),
+        # Water is a parent hydride and never merges: "dioxidane" is hydrogen
+        # peroxide, not two waters.
+        "[Na+].[Na+].[Na+].C(C(=O)[O-])C(CC(=O)[O-])(C(=O)[O-])O.O.O": (
+            "trisodium oxidane oxidane 3-hydroxy-3-((oxido)carbonyl)pentanedioate"
+        ),
     }
 
     for smiles, expected in cases.items():
@@ -5932,6 +5954,68 @@ def test_charged_atoms_with_no_charge_faithful_name_stay_unnamed():
     # neutral chlorine radical is the regression case: it must not take the
     # anion name "chloride".
     for smiles in ["[Cl]", "CCN.[Cl]", "[Cl+]", "[O-2].[Na+].[Na+]"]:
+        assert name_smiles(smiles) == ""
+
+
+def test_a_metal_atom_in_the_wrong_charge_state_stays_unnamed():
+    # The bare metal word is reserved for a real cation, or for the neutral
+    # atom in a fully neutral record.  A sodide, a metal hydride, an
+    # over-reduced halide, or a neutral atom beside ions would each read back
+    # as a different structure.
+    for smiles in ["[Na-]", "[NaH]", "[Na].[Cl-]", "[Cl-2]"]:
+        assert name_smiles(smiles) == ""
+
+
+def test_a_bare_or_under_hydrogenated_atom_is_not_the_parent_hydride():
+    # "oxidane" for atomic [O] reads back as water, and a bare atom is no
+    # hydron acceptor either, so [O].Cl must not become a hydrochloride.
+    for smiles in ["[O]", "[OH]", "[NH2]", "[O].Cl"]:
+        assert name_smiles(smiles) == ""
+
+
+def test_an_unbalanced_record_with_the_cation_in_excess_stays_unnamed():
+    # OPSIN scales anion mentions up to satisfy a bare metal word
+    # ("magnesium chloride" reads back as MgCl2) and rebalances words with an
+    # explicit charge number, so no spelling keeps these counts.  Anion
+    # excess is fine: every mention is then kept as written.
+    assert name_smiles("[Mg+2].[Cl-]") == ""
+    assert name_smiles("[Na+].[Na+].[Cl-]") == ""
+    assert name_smiles("[Na+].[Cl-].[Cl-]") == "sodium chloride chloride"
+    assert name_smiles("[Na+].[Na+].[Cl-].[Cl-].[Cl-]") == "sodium sodium chloride chloride chloride"
+
+
+def test_a_balanced_unconventional_cation_charge_keeps_its_explicit_number():
+    # [Mg+] is not magnesium's conventional charge, so the bare word would
+    # read back as Mg(2+); the balanced record keeps every count as written.
+    assert name_smiles("[Mg+].[Cl-]") == "magnesium(1+) chloride"
+
+
+def test_neutral_hx_terms_merge_whatever_the_records_net_charge():
+    # "dihydrochloride" counts literal neutral HCl components, so charge
+    # balancing cannot skew it; only ionic words need the balanced record.
+    assert name_smiles("CCN.Cl.Cl.[Na+]") == "sodium(1+) ethanamine dihydrochloride"
+
+
+def test_a_partially_deprotonated_oxoacid_never_borrows_the_acid_name():
+    # "sulfuric acid" for hydrogensulfate reads back neutral, silently
+    # dropping the charge; fully deprotonated species keep the anion name.
+    assert name_smiles("[K+].[O-]S(=O)(=O)O") == ""
+    assert name_smiles("[O-]P(=O)([O-])O") == ""
+    assert name_smiles("[O-]S(=O)(=O)[O-]") == "sulfate"
+
+
+def test_a_single_charged_atom_never_borrows_the_neutral_parent_word():
+    # [CH3-] has no charge-faithful vocabulary name; the chain machinery
+    # would call it "methane" and silently drop the charge.
+    for smiles in ["[CH3-].[Na+]", "[CH5+]"]:
+        assert name_smiles(smiles) == ""
+
+
+def test_hydride_ions_beyond_one_hydron_stay_unnamed():
+    # P-73.2.2 covers exactly one hydron; [BH4-] and [AlH4-] would need the
+    # hydride-addition "uide" suffix, which the namer does not produce, so
+    # they stay unnamed rather than borrowing "borane" or "alumane".
+    for smiles in ["[BH4-].[Na+]", "[AlH4-].[Li+]"]:
         assert name_smiles(smiles) == ""
 
 

@@ -23,10 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   addition-term citations collect under a multiplying prefix (`piperazine
   dihydrochloride`, `magnesium diacetate`, `disodium sulfate`, `magnesium
   bis(2,2,2-trifluoroacetate)`) wherever they land in the sort order
-  (`dibromide iodide`), but never when the prefixed word would spell a
-  different structure (two `azanium` cations stay separate words: `diazanium`
-  is the hydrazine cation) and never for multi-word names; repeat counts past
-  the multiplier table stay separate words instead of failing the name.
+  (`dicalcium dibromide diiodide`). A multiplying prefix on an ionic word is
+  read back by balancing charge across the cited components, so it only
+  collects when the cited structure is itself charge balanced:
+  `[Na+].[Cl-].[Cl-]` stays `sodium chloride chloride`, because
+  `sodium dichloride` reads back as Na2Cl2. Neutral hydrohalide addition
+  terms are exempt — their multiplier counts literal `HX` components, so
+  `CCN.Cl.Cl.[Na+]` is still `sodium(1+) ethanamine dihydrochloride`. Nor
+  does a prefix collect when the prefixed word would spell a different
+  structure — two `azanium` cations stay separate words (`diazanium` is the
+  hydrazine cation) and so do repeated condensed oxoanions (`disulfate` and
+  `diphosphate` are the pyro anions, not two discrete ones) — nor for
+  multi-word names; repeat counts past the multiplier table stay separate
+  words instead of failing the name.
 - Charged single atoms no longer borrow neutral names. A mononuclear hydride
   one hydron away from neutral takes the hydron-adjusted ion name (P-73.2.2:
   `[NH4+].[Cl-]` is `azanium chloride`, `[Na+].[OH-]` is `sodium oxidanide`,
@@ -37,6 +46,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays unnamed instead of taking a wrong word — which also means a molecule
   containing such an atom now yields no name where it previously yielded a
   charge-lossy one.
+- Closed the remaining charge-lossy borrows in the single-atom vocabulary.
+  The bare metal word now requires a real cation (or the neutral atom in a
+  fully neutral record): `[Na-]`, `[NaH]`, and `[Na].[Cl-]` stay unnamed
+  where they previously all took `sodium`. The halide anion name requires
+  exactly one negative charge (`[Cl-2]` no longer takes `chloride`), the
+  neutral mononuclear hydride name requires the full hydrogen count (atomic
+  `[O]` and the `[OH]` radical no longer read back as water), a bare single
+  atom no longer counts as a base for a hydrohalide addition term
+  (`[O].Cl` is not a hydrochloride), and a single charged atom outside the
+  vocabulary never borrows the neutral parent word (`[CH3-].[Na+]` no longer
+  names as `sodium methane`).
+- A metal cation beside anions keeps its explicit charge number unless the
+  bare word reads back faithfully. OPSIN scales anion mentions up to satisfy
+  a bare metal word and rebalances explicit-charge words, so `[Mg+2].[Cl-]`
+  (previously `magnesium chloride`, which reads back as MgCl2) and
+  `[Na+].[Na+].[Cl-]` (previously `sodium sodium chloride`, which reads back
+  as Na2Cl2) now stay unnamed, while `[Mg+].[Cl-]` is `magnesium(1+)
+  chloride` and anion-excess records keep every bare-word mention as
+  written.
+- A partially deprotonated oxoacid no longer borrows the neutral acid name:
+  `[K+].[O-]S(=O)(=O)O` (previously `potassium sulfuric acid`, which reads
+  back neutral) stays unnamed, while fully deprotonated species keep their
+  anion names and net-neutral zwitterionic drawings keep the acid name.
 
 ## [0.3.1] - 2026-08-14
 

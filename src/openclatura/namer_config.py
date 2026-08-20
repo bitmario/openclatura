@@ -60,5 +60,3 @@ N_SUBSTITUENT_PRINCIPAL_GROUPS = RULES.components.n_substituent_principal_groups
 HYDRAZONE_PRINCIPAL_GROUPS = RULES.components.hydrazone_principal_groups
 SINGLE_ATOM_CATIONS = RULES.ions.single_atom_cations
 SINGLE_ATOM_ANIONS = RULES.ions.single_atom_anions
-HYDROGEN_HALIDE_COMPONENTS = RULES.ions.hydrogen_halide_components
-SALT_METAL_NAMES = RULES.components.salt_metal_names

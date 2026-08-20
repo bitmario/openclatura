@@ -322,6 +322,15 @@ def name_component(
             return name, _component_shortcut_tree(name, component_atoms, bindings, token_spans)
         return name
 
+    if not is_substituent and len(component_atoms) == 1:
+        atom = mol.atoms[next(iter(component_atoms))]
+        if atom.charge != 0:
+            # Every single charged atom with a charge-faithful name was
+            # returned by the classification shortcut above.  The general
+            # parent machinery would name the neutral skeleton and silently
+            # drop the charge ([CH3-] must not become "methane"), so refuse.
+            raise UnnamedAtomError(f"No charge-faithful name for single-atom ion {atom.symbol}({atom.charge:+d})")
+
     def name_component_again(next_mol: Molecule, next_atoms: set[int], is_substituent: bool = False):
         return name_component(
             next_mol,

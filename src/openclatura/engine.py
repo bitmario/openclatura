@@ -19,6 +19,8 @@ from .formatting import format_multiplier
 from .graph_io import get_connected_components, read_rdkit_mol, read_smiles
 from .molecule import DecisionTrace, Molecule, NameAnalysis, TracePhase, component_net_charge
 from .name_assembly import set_token_span_building
+from .naming_audit import UnnamedAtomError
+from .nomenclature import RULES
 from .operations import infer_operations
 from .opsin_verify import OpsinCheck, verify_with_opsin
 from .rules import multipliers
@@ -408,7 +410,9 @@ class NamingEngine:
             "assembled final molecule name",
             "Components are ranked cation, parent, then anion/addition term (P-72) by "
             "the single-atom classifier's role or the component's net charge, and "
-            "repeated ion citation terms collect under a multiplying prefix.",
+            "repeated citation terms collect under a multiplying prefix when the "
+            "prefixed word still names the same components (ionic words additionally "
+            "require a charge-balanced record).",
             atoms=set(mol.atoms.keys()),
             data={"name": final_name, "components": [citation[1] for citation, _ in cited_components]},
         )
@@ -434,9 +438,10 @@ class NamingEngine:
         drift from naming — and from the component's net charge otherwise,
         which covers polyatomic ions with no vocabulary to maintain.
 
-        A metal cation cited in a name with no anion takes an explicit charge
-        number (P-73: ``sodium(1+)``), because the bare metal word with no
-        anion after it reads back as the neutral atom.
+        A metal cation takes an explicit charge number (P-73: ``sodium(1+)``)
+        unless the record is charge balanced, an anion follows, and the charge
+        is the element's conventional one -- the only case where the bare
+        metal word reads back as the ion that was named.
 
         ``mergeable`` marks citation terms that may collect under a
         multiplying prefix; see :meth:`_join_component_names` for what it
@@ -444,6 +449,16 @@ class NamingEngine:
         """
 
         has_anion = any(component_net_charge(mol, atoms) < 0 for atoms, _ in named_components)
+        # A multiplying prefix on an ionic word is read back by balancing
+        # charge across the cited components, so it can only carry the real
+        # stoichiometry when the cited structure is itself charge balanced.
+        # Unbalanced records cite every ionic component as its own word:
+        # "sodium(1+) chloride chloride" keeps [Na+].[Cl-].[Cl-], where
+        # "sodium dichloride" reads as Na2Cl2.  Neutral addition terms are
+        # exempt: their multiplier is literal, so "dihydrochloride" stays
+        # faithful whatever the record's net charge.
+        net_total = sum(component_net_charge(mol, atoms) for atoms, _ in named_components)
+        balanced = net_total == 0
         citations: list[tuple[int, str, bool]] = []
         for atoms, name in named_components:
             classified = single_atom_component_classification(mol, atoms, hx_has_base)
@@ -453,20 +468,44 @@ class NamingEngine:
             mergeable = False
             if role in ("salt_cation", "hydron_cation"):
                 rank = 0
-                if role == "salt_cation":
-                    if net_charge > 0 and not has_anion:
+                if role == "salt_cation" and net_charge > 0:
+                    # OPSIN reads the bare metal word at the element's
+                    # conventional charge and scales the *anion* mentions up
+                    # to satisfy it when they fall short ("magnesium
+                    # chloride" reads as MgCl2), but keeps every count as
+                    # written when the anions cover the cations.  A name with
+                    # an explicit charge number (P-73) beside anion words is
+                    # rebalanced by scaling either side, so it is only
+                    # faithful when the record is already balanced.
+                    atom = mol.atoms[next(iter(atoms))]
+                    conventional = net_charge == atom.element.standard_valence
+                    if not has_anion:
                         cited = f"{name}({net_charge}+)"
-                    mergeable = has_anion
-            elif role in ("halide_anion", "hydron_anion", "hydrohalide_addition"):
+                    elif conventional and net_total <= 0:
+                        mergeable = balanced
+                    elif balanced:
+                        cited = f"{name}({net_charge}+)"
+                    else:
+                        # Cation in excess, or an unconventional charge in an
+                        # unbalanced record: every spelling reads back as a
+                        # different stoichiometry, so the record stays
+                        # unnamed rather than taking a charge-lossy word.
+                        raise UnnamedAtomError(
+                            f"No charge-faithful citation for {name}({net_charge}+) in an unbalanced record"
+                        )
+            elif role == "hydrohalide_addition":
                 rank = 2
-                mergeable = role != "hydron_anion"
+                mergeable = True
+            elif role in ("halide_anion", "hydron_anion"):
+                rank = 2
+                mergeable = role == "halide_anion" and balanced
             elif role == "parent_hydride":
                 rank = 1
             elif net_charge > 0:
                 rank = 0
             elif net_charge < 0:
                 rank = 2
-                mergeable = " " not in name
+                mergeable = balanced and " " not in name and name not in RULES.ions.condensed_anion_names
             else:
                 rank = 1
             citations.append((rank, cited, mergeable))
@@ -478,14 +517,18 @@ class NamingEngine:
 
         Two ``hydrochloride`` components are cited once, as
         ``dihydrochloride``, and two ``acetate`` components as ``diacetate``.
-        Only terms marked mergeable collect: parents never do (``CCO.CCO``
-        stays two words: a multiplier there would read as substituent
-        multiplication), and neither do names whose prefixed form spells a
-        different structure (``azanium`` twice must not become ``diazanium``,
-        the hydrazine cation) or multi-word names.  The merged term must also
-        not be the whole name (``[Cl-].[Cl-]`` stays ``chloride chloride``:
-        OPSIN cannot parse a lone multiplied ion), and repeat counts beyond
-        the multiplier table stay unmerged words.
+        Only terms marked mergeable collect, which :meth:`_component_citations`
+        decides.  Parents never do (``CCO.CCO`` stays two words: a multiplier
+        there would read as substituent multiplication), and neither do
+        multi-word names, ionic words in unbalanced records, nor names whose
+        prefixed form spells a different structure -- ``azanium`` twice must
+        not become ``diazanium``, the hydrazine cation, and a condensed-anion
+        name must not become ``disulfate`` or ``diphosphate``, which are the
+        pyro anions rather than two discrete ones.
+
+        The merged term must also not be the whole name (``[Cl-].[Cl-]`` stays
+        ``chloride chloride``: OPSIN cannot parse a lone multiplied ion), and
+        repeat counts beyond the multiplier table stay unmerged words.
         """
 
         parts: list[str] = []
